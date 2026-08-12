@@ -34,12 +34,42 @@ cd deckd
 cargo build --release
 ```
 
-## Cross-Compilation
+## Building for a Raspberry Pi
+
+Prefer building natively in a container that matches the target distro. The glibc
+matches by construction, and on an arm64 host it runs at native speed:
 
 ```bash
-cargo install cross
-cross build --target aarch64-unknown-linux-gnu --release
+deploy/build-pi.sh          # artifact at target/pi/deckd
 ```
+
+Two traps make a cross-compiled binary look fine until the service fails to
+start:
+
+1. **`cross` only works from an x86_64 host.** Its images are published for
+   linux/amd64 only, so on an Apple Silicon Mac every tag fails with
+   `no matching manifest for linux/arm64/v8`.
+2. **glibc must not be newer than the target's.** glibc is backward compatible,
+   not forward. A binary built against 2.39 will not start on Debian Bookworm
+   (2.36):
+
+   ```
+   /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.39' not found
+   ```
+
+Check any binary before deploying it:
+
+```bash
+objdump -T deckd | grep -oE 'GLIBC_2\.[0-9]+' | sort -uV | tail -1
+```
+
+Do not rely on the build's exit code alone. Confirm the artifact exists and is
+the right architecture: an exported `CARGO_TARGET_DIR` silently redirects output
+while the log still reports `Finished release profile` and the shell exits 0.
+
+Cross-compiling from an x86_64 host still works if the image's glibc is old
+enough for the target. `Cross.toml` in the repo carries the required
+`libudev-dev:arm64` pre-build step.
 
 ## Verify
 
